@@ -144,8 +144,12 @@ footer p{margin-bottom:4px}
 .review-form{max-width:520px;display:grid;gap:14px;background:var(--white);border:1px solid rgba(168,112,106,.28);border-radius:6px 6px 22px 22px;padding:22px}
 .review-form h3{font-weight:500;color:var(--mauve);font-size:1.2rem}
 .review-form label{display:grid;gap:6px;font-size:.95rem;color:var(--mauve)}
+.review-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:14px}
 .review-form input,.review-form select,.review-form textarea{font:inherit;color:var(--ink);background:#fff;border:1px solid rgba(168,112,106,.5);border-radius:10px;padding:10px 12px;width:100%}
+.review-form textarea{resize:vertical}
+.review-form :focus-visible{outline:2px solid var(--mauve);outline-offset:3px}
 .review-form .btn{justify-self:start;cursor:pointer;font:inherit;font-weight:500}
+.review-form .btn:disabled{cursor:wait;opacity:.7}
 .review-form .hp{display:none}
 .form-note{font-size:.92rem;color:var(--mauve);min-height:1.2em}
 
@@ -394,21 +398,25 @@ footer{background:var(--mauve);color:var(--cream);text-align:center;padding:26px
 <section class="reviews" id="reviews">
   <div class="wrap">
     <h2>Happy customers</h2>
-    <p class="lead">Loved your order? Write a few words for us. Reviews appear here after we check them.</p>
+    <p class="lead">How was your order? We'd love to hear from you. Reviews are checked before they're shared.</p>
     <div class="review-grid" id="review-grid"></div>
-    <form class="review-form" id="review-form">
-      <h3>Write your review</h3>
-      <p class="hp"><label>Leave this empty <input name="_honey" tabindex="-1" autocomplete="off"></label></p>
-      <label>Your name <input type="text" name="name" required maxlength="60" autocomplete="name"></label>
-      <label>Rating
-        <select name="rating" required>
-          <option value="5">&#9733;&#9733;&#9733;&#9733;&#9733; Excellent</option>
-          <option value="4">&#9733;&#9733;&#9733;&#9733; Very good</option>
-          <option value="3">&#9733;&#9733;&#9733; Good</option>
-          <option value="2">&#9733;&#9733; Fair</option>
-          <option value="1">&#9733; Poor</option>
-        </select>
-      </label>
+    <form class="review-form" id="review-form" name="customer-reviews" method="POST" data-netlify="true" netlify-honeypot="bot-field" aria-labelledby="review-title">
+      <h3 id="review-title">Write your review</h3>
+      <input type="hidden" name="form-name" value="customer-reviews">
+      <p class="hp"><label>Leave this empty <input name="bot-field" tabindex="-1" autocomplete="off"></label></p>
+      <div class="review-fields">
+        <label>Your name <input type="text" name="name" required maxlength="60" autocomplete="name"></label>
+        <label>Rating
+          <select name="rating" required>
+            <option value="" selected disabled>Choose a rating</option>
+            <option value="5">5 stars — Excellent</option>
+            <option value="4">4 stars — Very good</option>
+            <option value="3">3 stars — Good</option>
+            <option value="2">2 stars — Fair</option>
+            <option value="1">1 star — Poor</option>
+          </select>
+        </label>
+      </div>
       <label>Your review <textarea name="review" rows="4" required maxlength="500"></textarea></label>
       <button class="btn" type="submit">Submit review</button>
       <p class="form-note" id="review-note" role="status"></p>
@@ -566,29 +574,39 @@ footer{background:var(--mauve);color:var(--cream);text-align:center;padding:26px
     reviewGrid.appendChild(card);
   });
 
-    // Review form: the review is emailed to REVIEW_EMAIL (free, through formsubmit.co).
-  // Change this to the email address that should receive the reviews:
-  var REVIEW_EMAIL = "malikmaryam22222@gmail.com";
   var reviewForm = document.getElementById("review-form"), reviewNote = document.getElementById("review-note");
-  reviewForm.addEventListener("submit", function (e) {
-    e.preventDefault();
+  var reviewSubmit = reviewForm.querySelector('button[type="submit"]');
+  reviewForm.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    if (reviewSubmit.disabled) return;
+
+    var fields = new URLSearchParams(new FormData(reviewForm));
+    var customerName = fields.get("name").trim();
+    var reviewText = fields.get("review").trim();
+    if (!customerName || !reviewText) {
+      reviewNote.textContent = "Please enter your name and a review.";
+      reviewForm.elements.namedItem(customerName ? "review" : "name").focus();
+      return;
+    }
+    fields.set("name", customerName);
+    fields.set("review", reviewText);
+
+    reviewSubmit.disabled = true;
     reviewNote.textContent = "Sending...";
-    var f = reviewForm.elements;
-    fetch("https://formsubmit.co/ajax/" + REVIEW_EMAIL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Accept": "application/json" },
-      body: JSON.stringify({
-        name: f.name.value, rating: f.rating.value, review: f.review.value, _honey: f._honey.value,
-        _subject: "New review for Artside", _template: "table", _captcha: "false"
-      })
-    })
-      .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
-      .then(function (r) {
-        if (!r.ok || String(r.data.success) === "false") { throw new Error("not sent"); }
-        reviewForm.reset();
-        reviewNote.textContent = "Thank you! Your review was sent. It will appear here after we check it.";
-      })
-      .catch(function () { reviewNote.textContent = "Sorry, your review could not be sent. Please try again in a moment."; });
+    try {
+      var response = await fetch("/", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: fields.toString()
+      });
+      if (!response.ok) throw new Error("Review submission failed");
+      reviewForm.reset();
+      reviewNote.textContent = "Thank you! We've received your review.";
+    } catch (error) {
+      reviewNote.textContent = "Your review couldn't be sent. Please try again.";
+    } finally {
+      reviewSubmit.disabled = false;
+    }
   });
 
   window.addEventListener("hashchange", show);
