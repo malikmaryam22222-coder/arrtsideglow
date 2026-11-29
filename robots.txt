@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://artsideglow.netlify.app/sitemap.xml
